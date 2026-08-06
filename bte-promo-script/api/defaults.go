@@ -9,10 +9,15 @@ const (
 	DefaultRigGitURL = "file:///promo-tool"
 	// Static promo pipeline workspace inside the polecat-agent image (writable copy on emptyDir).
 	DefaultPromoWorkspacePath = "/workspace/promo-tool"
-	DefaultGenAxisURL = "https://gen-axis.pocketfm.com"
-	GenAxisWebhookPath  = "/v1/bte/internal/webhook"
+	DefaultGenAxisURL         = "https://gen-axis.pocketfm.com"
+	GenAxisWebhookPath        = "/v1/bte/internal/webhook"
 	// In-cluster promo-api URL used by Polecats for design-B handoff.
 	DefaultPromoAPIURL = "http://promo-api.gastown-system.svc:8080"
+	// In-cluster Anthropic-compatible proxy → MadEye (our code, bte-promo-script/madeye-proxy).
+	DefaultMadEyeProxyURL = "http://madeye-proxy.gastown-system.svc:4000"
+	// MadEye proxy constants (not K8s-injected — change here, redeploy madeye-proxy stack).
+	DefaultMadEyeUserEmail = "priyanshu.rajput@pocketfm.com"
+	DefaultProxyMasterKey  = "sk-local-madeye-proxy"
 
 	// GenAxis webhook event types (body.type).
 	GenAxisTypePromoStarted   = "PROMO_SCRIPT_STARTED"

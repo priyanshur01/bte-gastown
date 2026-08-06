@@ -24,9 +24,9 @@ type handoffBody struct {
 }
 
 type uploadResponse struct {
-	JobName    string     `json:"job_name"`
-	RequestID  string     `json:"request_id"`
-	Artifacts  []artifact `json:"artifacts"`
+	JobName   string     `json:"job_name"`
+	RequestID string     `json:"request_id"`
+	Artifacts []artifact `json:"artifacts"`
 }
 
 type webhookHandoffBody struct {
@@ -116,9 +116,10 @@ func handleJobWebhook(cfg config, k8s client.Client) http.HandlerFunc {
 			return
 		}
 
-		log.Printf("webhook received: job_name=%q request_id=%q artifacts=%d", name, requestID, len(req.Artifacts))
+		log.Printf("handoff: [promo-finish→promo-api] POST /v1/promo/jobs/%s/webhook job=%q request_id=%q artifacts=%d",
+			name, name, requestID, len(req.Artifacts))
 		for _, a := range req.Artifacts {
-			log.Printf("  webhook input: key=%q path=%q file_url=%q s3_key=%q", a.Key, a.FilePath, a.FileURL, a.S3Key)
+			log.Printf("  handoff artifact: key=%q path=%q file_url=%q s3_key=%q", a.Key, a.FilePath, a.FileURL, a.S3Key)
 		}
 
 		result := map[string]any{
@@ -128,6 +129,7 @@ func handleJobWebhook(cfg config, k8s client.Client) http.HandlerFunc {
 			"files":     artifactsByKey(req.Artifacts),
 			"rig":       cfg.RigName,
 		}
+		log.Printf("handoff: firing GenAxis webhook type=%s request_id=%q (triggered by promo-finish)", GenAxisTypePromoCompleted, requestID)
 		postGenAxisWebhook(cfg, GenAxisTypePromoCompleted, requestID, result, "")
 
 		writeJSON(w, http.StatusOK, webhookResponse{

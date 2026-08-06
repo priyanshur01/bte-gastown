@@ -1,3 +1,4 @@
+# Infra: replace promo-api and AGENT_IMAGE with registry URLs from CI.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -12,7 +13,7 @@ metadata:
 rules:
   - apiGroups: ["gastown.gastown.io"]
     resources: ["polecats"]
-    verbs: ["create", "get", "list", "watch"]
+    verbs: ["create", "get", "list", "watch", "patch"]
   - apiGroups: [""]
     resources: ["secrets"]
     verbs: ["get"]
@@ -73,8 +74,8 @@ spec:
       serviceAccountName: promo-api
       containers:
         - name: promo-api
-          image: promo-api:local
-          imagePullPolicy: IfNotPresent
+          image: REPLACE_REGISTRY/promo-api:TAG
+          imagePullPolicy: Always
           ports:
             - containerPort: 8080
               name: http
@@ -83,14 +84,10 @@ spec:
               value: "8080"
             - name: NAMESPACE
               value: gastown-system
-            - name: GIT_SECRET
-              value: git-creds
-            - name: LITELLM_URL
-              value: http://litellm.gastown-system.svc:4000
-            - name: LITELLM_AUTH_SECRET
-              value: litellm-auth
+            - name: MADEYE_PROXY_URL
+              value: http://madeye-proxy.gastown-system.svc:4000
             - name: AGENT_IMAGE
-              value: polecat-agent:local
+              value: REPLACE_REGISTRY/polecat-agent:TAG
             - name: GENAXIS_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -122,11 +119,10 @@ metadata:
   name: promo-api
   namespace: gastown-system
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: promo-api
   ports:
     - name: http
       port: 8080
       targetPort: http
-      nodePort: 30080

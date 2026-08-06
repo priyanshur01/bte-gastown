@@ -795,9 +795,9 @@ func TestBuildSkipGitInit(t *testing.T) {
 			Namespace: "test-ns",
 		},
 		Spec: gastownv1alpha1.PolecatSpec{
-			Rig:          "promo-script-tool",
-			DesiredState: gastownv1alpha1.PolecatDesiredWorking,
-			BeadID:       "pst-promo-test",
+			Rig:           "promo-script-tool",
+			DesiredState:  gastownv1alpha1.PolecatDesiredWorking,
+			BeadID:        "pst-promo-test",
 			ExecutionMode: gastownv1alpha1.ExecutionModeKubernetes,
 			Kubernetes: &gastownv1alpha1.KubernetesSpec{
 				SkipGitInit:   true,
@@ -846,5 +846,44 @@ func TestBuildSkipGitInit(t *testing.T) {
 		if c.Name == TelemetryContainerName {
 			t.Error("telemetry sidecar should not be present when skipGitInit is true")
 		}
+	}
+}
+
+func TestBuildSkipGitInitSourceDocuments(t *testing.T) {
+	urls := `["https://example.com/ep01.docx","https://example.com/ep02.docx"]`
+	polecat := &gastownv1alpha1.Polecat{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "promo-src",
+			Namespace: "test-ns",
+			Annotations: map[string]string{
+				AnnotationSourceDocuments: urls,
+			},
+		},
+		Spec: gastownv1alpha1.PolecatSpec{
+			ExecutionMode: gastownv1alpha1.ExecutionModeKubernetes,
+			Kubernetes: &gastownv1alpha1.KubernetesSpec{
+				SkipGitInit:   true,
+				WorkspacePath: "/workspace/promo-tool",
+				Image:         "polecat-agent:local",
+			},
+		},
+	}
+
+	pod, err := NewBuilder(polecat).Build()
+	if err != nil {
+		t.Fatalf("Build() error: %v", err)
+	}
+
+	found := false
+	for _, ic := range pod.Spec.InitContainers {
+		if ic.Name == SourceFetchContainerName {
+			found = true
+			if ic.Args[1] != "/workspace/promo-tool/show source/promo-src" {
+				t.Errorf("unexpected dest arg: %v", ic.Args)
+			}
+		}
+	}
+	if !found {
+		t.Error("expected source-fetch init container")
 	}
 }

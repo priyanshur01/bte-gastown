@@ -17,8 +17,10 @@ limitations under the License.
 package pod
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -39,13 +41,15 @@ const (
 	DefaultSkipGitWorkspace = "/workspace/promo-tool"
 
 	// Volume names
-	WorkspaceVolumeName     = "workspace"
-	GitCredsVolumeName      = "git-creds"
-	ClaudeCredsVolumeName   = "claude-creds"
-	TmpVolumeName           = "tmp"
-	HomeVolumeName          = "home"
-	MetricsVolumeName       = "metrics"
-	SSHKnownHostsVolumeName = "ssh-known-hosts"
+	WorkspaceVolumeName       = "workspace"
+	GitCredsVolumeName        = "git-creds"
+	ClaudeCredsVolumeName     = "claude-creds"
+	TmpVolumeName             = "tmp"
+	HomeVolumeName            = "home"
+	MetricsVolumeName         = "metrics"
+	AnnotationSourceDocuments = "gastown.io/source-documents"
+	SourceFetchContainerName  = "source-fetch"
+	SSHKnownHostsVolumeName   = "ssh-known-hosts"
 
 	// Mount paths
 	WorkspaceMountPath     = "/workspace"
@@ -123,6 +127,21 @@ func (b *Builder) skipGitInit() bool {
 	return b.polecat.Spec.Kubernetes != nil && b.polecat.Spec.Kubernetes.SkipGitInit
 }
 
+func (b *Builder) sourceDocumentURLs() []string {
+	if !b.skipGitInit() {
+		return nil
+	}
+	raw := strings.TrimSpace(b.polecat.Annotations[AnnotationSourceDocuments])
+	if raw == "" {
+		return nil
+	}
+	var urls []string
+	if err := json.Unmarshal([]byte(raw), &urls); err != nil {
+		return nil
+	}
+	return urls
+}
+
 func (b *Builder) workspacePath() string {
 	if b.polecat.Spec.Kubernetes != nil && b.polecat.Spec.Kubernetes.WorkspacePath != "" {
 		return b.polecat.Spec.Kubernetes.WorkspacePath
@@ -166,6 +185,9 @@ func (b *Builder) Build() (*corev1.Pod, error) {
 	initContainers := []corev1.Container{}
 	if b.skipGitInit() {
 		initContainers = append(initContainers, b.buildWorkspaceInitContainer())
+		if len(b.sourceDocumentURLs()) > 0 {
+			initContainers = append(initContainers, b.buildSourceFetchContainer())
+		}
 	} else {
 		initContainers = append(initContainers, b.buildGitInitContainer())
 	}
@@ -185,9 +207,9 @@ func (b *Builder) Build() (*corev1.Pod, error) {
 			ActiveDeadlineSeconds:        k8sSpec.ActiveDeadlineSeconds,
 			AutomountServiceAccountToken: boolPtr(false),
 			SecurityContext:              b.buildPodSecurityContext(),
-			InitContainers: initContainers,
-			Containers:     b.buildContainers(),
-			Volumes:        b.buildVolumes(),
+			InitContainers:               initContainers,
+			Containers:                   b.buildContainers(),
+			Volumes:                      b.buildVolumes(),
 		},
 	}
 
@@ -340,6 +362,30 @@ echo "Static workspace copied from ${SRC} to ${DEST}"
 		Image:           b.agentImage(),
 		Command:         []string{"/bin/sh", "-c"},
 		Args:            []string{workspaceScript},
+		SecurityContext: b.buildSecurityContext(),
+		VolumeMounts: []corev1.VolumeMount{
+			{
+				Name:      WorkspaceVolumeName,
+				MountPath: WorkspaceMountPath,
+			},
+		},
+	}
+}
+
+// buildSourceFetchContainer downloads optional episode docx URLs into the workspace.
+func (b *Builder) buildSourceFetchContainer() corev1.Container {
+	urls := b.sourceDocumentURLs()
+	dest := fmt.Sprintf("%s/show source/%s", b.workspacePath(), b.polecat.Name)
+	raw, _ := json.Marshal(urls)
+
+	return corev1.Container{
+		Name:    SourceFetchContainerName,
+		Image:   b.agentImage(),
+		Command: []string{"/usr/local/bin/promo-source-fetch"},
+		Args:    []string{"--dest", dest},
+		Env: []corev1.EnvVar{
+			{Name: "PROMO_SOURCE_DOCUMENTS", Value: string(raw)},
+		},
 		SecurityContext: b.buildSecurityContext(),
 		VolumeMounts: []corev1.VolumeMount{
 			{
@@ -524,6 +570,7 @@ INSTRUCTIONS:
 
 Stay focused on this specific task. Do not fix unrelated issues.`
 	fallbackTail := " After completing: git add, commit, push, and gh pr create --fill."
+	claudeFlags := `--print --dangerously-skip-permissions`
 
 	if b.skipGitInit() {
 		instructions = `
@@ -531,6 +578,7 @@ INSTRUCTIONS:
 1. Follow the task description above exactly.
 2. Do not run git add, commit, push, or open pull requests unless the task explicitly asks you to.`
 		fallbackTail = " Follow the task instructions in the repository."
+		claudeFlags = `--dangerously-skip-permissions --max-turns 100 -p`
 	} else {
 		setup += fmt.Sprintf(`
 # Configure SSH for git operations (known_hosts already set up by init container)
@@ -579,8 +627,8 @@ else
     PROMPT="You are a Gas Town polecat worker assigned to issue $GT_ISSUE.%s"
 fi
 
-exec claude --print --dangerously-skip-permissions "$PROMPT"
-`, setup, instructions, fallbackTail)
+exec claude %s "$PROMPT"
+`, setup, instructions, fallbackTail, claudeFlags)
 }
 
 // hasGatewayAuth reports whether agentConfig provides a gateway API key secret.
