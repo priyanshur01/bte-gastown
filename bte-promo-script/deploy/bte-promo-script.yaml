@@ -3,13 +3,13 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: promo-api
-  namespace: gastown-system
+  namespace: bte-gastown
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: promo-api
-  namespace: gastown-system
+  namespace: bte-gastown
 rules:
   - apiGroups: ["gastown.gastown.io"]
     resources: ["polecats"]
@@ -22,7 +22,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: promo-api
-  namespace: gastown-system
+  namespace: bte-gastown
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -30,7 +30,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: promo-api
-    namespace: gastown-system
+    namespace: bte-gastown
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -52,13 +52,13 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: promo-api
-    namespace: gastown-system
+    namespace: bte-gastown
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: promo-api
-  namespace: gastown-system
+  namespace: bte-gastown
   labels:
     app: promo-api
 spec:
@@ -83,9 +83,9 @@ spec:
             - name: PORT
               value: "8080"
             - name: NAMESPACE
-              value: gastown-system
+              value: bte-gastown
             - name: MADEYE_PROXY_URL
-              value: http://madeye-proxy.gastown-system.svc:4000
+              value: http://madeye-proxy.bte-gastown.svc:4000
             - name: AGENT_IMAGE
               value: REPLACE_REGISTRY/polecat-agent:TAG
             - name: GENAXIS_API_KEY
@@ -117,7 +117,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: promo-api
-  namespace: gastown-system
+  namespace: bte-gastown
 spec:
   type: ClusterIP
   selector:

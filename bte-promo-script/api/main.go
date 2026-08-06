@@ -84,7 +84,7 @@ type config struct {
 func loadConfig() config {
 	return config{
 		Port:           envInt("PORT", 8080),
-		Namespace:      envOr("NAMESPACE", "gastown-system"),
+		Namespace:      envOr("NAMESPACE", DefaultNamespace),
 		RigName:        DefaultRigName,
 		MadEyeProxyURL: envOr("MADEYE_PROXY_URL", DefaultMadEyeProxyURL),
 		AgentImage:     envOr("AGENT_IMAGE", ""),

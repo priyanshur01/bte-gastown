@@ -2,7 +2,8 @@
 
 PocketFM BTE promo pipeline — API, finish tool, deploy manifests, and config.
 
-**Infrastructure & flow:** [INFRA-README.md](INFRA-README.md)
+**Infrastructure handoff:** [deploy/HANDOFF-INFRA.md](deploy/HANDOFF-INFRA.md) (start here for infra)  
+**Architecture reference:** [INFRA-README.md](INFRA-README.md)
 
 ## Layout
 
@@ -19,7 +20,9 @@ bte-promo-script/
   deploy/
     bte-promo-script.yaml   K8s Deployment + Service + RBAC
     madeye-proxy.yaml       madeye-proxy Deployment + Service
-    rig.yaml.tpl            Rig CR template
+    rig.yaml                Rig CR (apply as-is)
+    secrets.example.yaml    K8s secret templates (infra fills from Vault)
+    HANDOFF-INFRA.md        infra handoff (flow, services, images, secrets, deploy)
   README.md
 ```
 
@@ -60,11 +63,13 @@ Upload/S3: stub — logs paths, returns hardcoded URLs until real S3 (`api/s3.go
 ## Deploy (infra)
 
 1. Build/push `gastown-operator`, `madeye-proxy`, `promo-api`, `polecat-agent` to registry
-2. Create K8s secrets from Vault/CI (`MADEYE_API_KEY`, `GENAXIS_API_KEY`)
-3. Apply `deploy/madeye-proxy.yaml` — set registry image + `MADEYE_BASE_URL` + `PROXY_MASTER_KEY` / `MADEYE_USER_EMAIL`
+2. Create K8s secrets from Vault/CI — see `deploy/secrets.example.yaml`
+3. Apply `deploy/madeye-proxy.yaml` — set registry image, `MADEYE_BASE_URL`, `PROXY_MASTER_KEY`, `MADEYE_USER_EMAIL`
 4. Apply `deploy/bte-promo-script.yaml` — set registry images; expose via Ingress for GenAxis
-5. Apply Rig from `deploy/rig.yaml.tpl`
+5. Apply Rig from `deploy/rig.yaml`
 6. Smoke: `POST /v1/promo/generate` → STARTED → Claude → `promo-finish` → COMPLETED
+
+**Step-by-step:** [deploy/HANDOFF-INFRA.md](deploy/HANDOFF-INFRA.md)
 
 **Local Docker Desktop testing:** use branch `bte-promo-local-test` (includes deploy scripts, dev-save, webhook catcher).
 

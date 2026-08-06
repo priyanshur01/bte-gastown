@@ -3,7 +3,8 @@ kind: Rig
 metadata:
   name: promo-script-tool
 spec:
-  gitURL: "GIT_REPO_PLACEHOLDER"
+  # Metadata only — promo polecats use skipGitInit (see api/defaults.go DefaultRigGitURL).
+  gitURL: "file:///promo-tool"
   beadsPrefix: "pst"
   settings:
     namepoolTheme: "mad-max"

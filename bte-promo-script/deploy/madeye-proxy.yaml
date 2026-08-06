@@ -1,10 +1,9 @@
-# Infra: replace image with registry URL; set MADEYE_BASE_URL per environment.
-# PROXY_MASTER_KEY and MADEYE_USER_EMAIL: see api/defaults.go or set per env.
+# Infra: replace image + all REPLACE_* env values (see secrets.example.yaml header).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: madeye-proxy
-  namespace: gastown-system
+  namespace: bte-gastown
   labels:
     app: madeye-proxy
 spec:
@@ -28,7 +27,7 @@ spec:
             - name: PORT
               value: "4000"
             - name: MADEYE_BASE_URL
-              value: https://madeye-dev.internal.pocketfm.org
+              value: REPLACE_MADEYE_BASE_URL
             - name: MADEYE_UPSTREAM_MODEL
               value: claude-opus-4-8
             - name: MADEYE_API_KEY
@@ -36,6 +35,11 @@ spec:
                 secretKeyRef:
                   name: madeye-proxy-secrets
                   key: MADEYE_API_KEY
+            # Non-secret gate + MadEye metadata (match api/defaults.go or override per env)
+            - name: PROXY_MASTER_KEY
+              value: REPLACE_PROXY_MASTER_KEY
+            - name: MADEYE_USER_EMAIL
+              value: REPLACE_MADEYE_USER_EMAIL
           readinessProbe:
             httpGet:
               path: /healthz
@@ -60,7 +64,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: madeye-proxy
-  namespace: gastown-system
+  namespace: bte-gastown
 spec:
   type: ClusterIP
   selector:
