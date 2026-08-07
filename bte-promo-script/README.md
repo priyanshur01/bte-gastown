@@ -2,27 +2,27 @@
 
 PocketFM BTE promo pipeline — API, finish tool, deploy manifests, and config.
 
-**Infrastructure handoff:** [deploy/HANDOFF-INFRA.md](deploy/HANDOFF-INFRA.md) (start here for infra)  
-**Architecture reference:** [INFRA-README.md](INFRA-README.md)
+**Infrastructure & flow:** [INFRA-README.md](INFRA-README.md)
 
 ## Layout
 
 ```
 bte-promo-script/
-  secrets.env.example   secret key template (infra → K8s)
-  api/                  promo-api HTTP service
-  madeye-proxy/         Anthropic → OpenAI proxy to MadEye
+  secrets.env.example   template for K8s secrets (apply once)
+  secrets.env           gitignored — GENAXIS + MADEYE keys
+  api/                promo-api HTTP service
+  madeye-proxy/       Anthropic → OpenAI proxy to MadEye
   tools/
-    finish/             promo-finish CLI (runs on Polecat)
-    sourcefetch/        episode doc download init (Polecat)
+    finish/           promo-finish CLI (runs on Polecat)
   repos/
     bte-promo-script-repo/   promo pipeline tool (workflows, canon, PROMO_FINISH)
   deploy/
     bte-promo-script.yaml   K8s Deployment + Service + RBAC
     madeye-proxy.yaml       madeye-proxy Deployment + Service
-    rig.yaml                Rig CR (apply as-is)
-    secrets.example.yaml    K8s secret templates (infra fills from Vault)
-    HANDOFF-INFRA.md        infra handoff (flow, services, images, secrets, deploy)
+    rig.yaml.tpl            Rig CR template
+    apply-secrets.sh          K8s secrets from secrets.env (run once)
+    deploy-infra.sh         operator + madeye-proxy + Rig (run once)
+    deploy-promo.sh         promo-api + polecat-agent images
   README.md
 ```
 
@@ -38,7 +38,7 @@ Finish instructions: `repos/bte-promo-script-repo/scripts/PROMO_FINISH.md`
 
 | Type | Location |
 |------|----------|
-| Infra secrets | K8s secrets (`genaxis-auth`, `madeye-proxy-secrets`) — injected by infra |
+| Infra secrets | K8s secrets (`genaxis-auth`, `madeye-proxy-secrets`) via `apply-secrets.sh` |
 | Non-secret constants | `api/defaults.go` (rig, proxy URL, MadEye email, proxy key) |
 
 **K8s secrets (injected into pods via `secretKeyRef`):**
@@ -48,8 +48,6 @@ Finish instructions: `repos/bte-promo-script-repo/scripts/PROMO_FINISH.md`
 | `genaxis-auth` | `api-key` | `GENAXIS_API_KEY` | promo-api → GenAxis |
 | `madeye-proxy-secrets` | `MADEYE_API_KEY` | `MADEYE_API_KEY` | madeye-proxy → MadEye |
 
-**K8s env (not secrets):** `MADEYE_BASE_URL` on madeye-proxy (host only; `/v1` appended in app).
-
 **`defaults.go` constants (committed, not in `.env`):**
 
 | Constant | Purpose |
@@ -58,20 +56,33 @@ Finish instructions: `repos/bte-promo-script-repo/scripts/PROMO_FINISH.md`
 | `DefaultProxyMasterKey` | Polecats → madeye-proxy auth |
 | `DefaultMadEyeProxyURL` | In-cluster proxy URL |
 
+| Constant | Default |
+|----------|---------|
+| GenAxis webhook | `https://gen-axis.pocketfm.com/v1/bte/internal/webhook` |
+| Promo workspace | `/workspace/promo-tool` (copied from image at pod start) |
+| Rig | `promo-script-tool` |
+
 Upload/S3: stub — logs paths, returns hardcoded URLs until real S3 (`api/s3.go`).
 
-## Deploy (infra)
+## Deploy
 
-1. Build/push `gastown-operator`, `madeye-proxy`, `promo-api`, `polecat-agent` to registry
-2. Create K8s secrets from Vault/CI — see `deploy/secrets.example.yaml`
-3. Apply `deploy/madeye-proxy.yaml` — set registry image, `MADEYE_BASE_URL`, `PROXY_MASTER_KEY`, `MADEYE_USER_EMAIL`
-4. Apply `deploy/bte-promo-script.yaml` — set registry images; expose via Ingress for GenAxis
-5. Apply Rig from `deploy/rig.yaml`
-6. Smoke: `POST /v1/promo/generate` → STARTED → Claude → `promo-finish` → COMPLETED
+```bash
+cp bte-promo-script/secrets.env.example bte-promo-script/secrets.env
+# edit GENAXIS_API_KEY and MADEYE_API_KEY
 
-**Step-by-step:** [deploy/HANDOFF-INFRA.md](deploy/HANDOFF-INFRA.md)
+./bte-promo-script/deploy/apply-secrets.sh    # once → K8s secrets
+./bte-promo-script/deploy/deploy-infra.sh     # operator + madeye-proxy + Rig
+./bte-promo-script/deploy/deploy-promo.sh     # promo-api + polecat-agent
+kubectl -n gastown-system port-forward svc/promo-api 30080:8080
+```
 
-**Local Docker Desktop testing:** use branch `bte-promo-local-test` (includes deploy scripts, dev-save, webhook catcher).
+**Infra production:**
+
+1. Build/push `promo-api` and `polecat-agent` images (`promo-finish` + pipeline repo must be in agent)
+2. Create K8s secrets (`genaxis-auth`, `madeye-proxy-secrets`) via Vault/CI or `apply-secrets.sh` — only `MADEYE_API_KEY` and `GENAXIS_API_KEY`; proxy master key and email come from `api/defaults.go`
+3. Apply `deploy/bte-promo-script.yaml` (set image tags)
+4. Apply Rig from `deploy/rig.yaml.tpl`
+5. Smoke: `POST /v1/promo/generate` → STARTED → Claude → `promo-finish` → COMPLETED
 
 ## Endpoints
 

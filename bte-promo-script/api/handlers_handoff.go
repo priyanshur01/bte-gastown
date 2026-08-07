@@ -80,6 +80,8 @@ func handleJobUpload(cfg config, k8s client.Client) http.HandlerFunc {
 			return
 		}
 
+		go saveDevScript(name, files)
+
 		writeJSON(w, http.StatusOK, uploadResponse{
 			JobName:   name,
 			RequestID: requestID,
@@ -175,6 +177,8 @@ func handleJobComplete(cfg config, k8s client.Client) http.HandlerFunc {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+
+		go saveDevScript(name, files)
 
 		postGenAxisWebhook(cfg, GenAxisTypePromoCompleted, requestID, map[string]any{
 			"job_name":  name,

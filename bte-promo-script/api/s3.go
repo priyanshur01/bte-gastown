@@ -17,6 +17,7 @@ type artifact struct {
 type filePayload struct {
 	Key      string `json:"key"`
 	FilePath string `json:"file_path"`
+	Script   string `json:"script,omitempty"` // local dev only — promo-finish may send file contents
 }
 
 // uploadPromoArtifacts logs each key/path and returns hardcoded URLs until S3 upload exists.

@@ -41,15 +41,19 @@ const (
 	DefaultSkipGitWorkspace = "/workspace/promo-tool"
 
 	// Volume names
-	WorkspaceVolumeName       = "workspace"
-	GitCredsVolumeName        = "git-creds"
-	ClaudeCredsVolumeName     = "claude-creds"
-	TmpVolumeName             = "tmp"
-	HomeVolumeName            = "home"
-	MetricsVolumeName         = "metrics"
-	AnnotationSourceDocuments = "gastown.io/source-documents"
-	SourceFetchContainerName  = "source-fetch"
-	SSHKnownHostsVolumeName   = "ssh-known-hosts"
+	WorkspaceVolumeName     = "workspace"
+	GitCredsVolumeName      = "git-creds"
+	ClaudeCredsVolumeName   = "claude-creds"
+	TmpVolumeName           = "tmp"
+	HomeVolumeName          = "home"
+	MetricsVolumeName       = "metrics"
+	DevOutputVolumeName     = "dev-output"
+	DevOutputMountPath      = "/workspace/dev-output"
+	AnnotationDevOutputHost = "gastown.io/dev-output-host"
+	DevOutputInitContainerName = "dev-output-init"
+	AnnotationSourceDocuments  = "gastown.io/source-documents"
+	SourceFetchContainerName   = "source-fetch"
+	SSHKnownHostsVolumeName = "ssh-known-hosts"
 
 	// Mount paths
 	WorkspaceMountPath     = "/workspace"
@@ -125,6 +129,13 @@ func NewBuilder(polecat *gastownv1alpha1.Polecat) *Builder {
 
 func (b *Builder) skipGitInit() bool {
 	return b.polecat.Spec.Kubernetes != nil && b.polecat.Spec.Kubernetes.SkipGitInit
+}
+
+func (b *Builder) devOutputHostPath() string {
+	if !b.skipGitInit() {
+		return ""
+	}
+	return b.polecat.Annotations[AnnotationDevOutputHost]
 }
 
 func (b *Builder) sourceDocumentURLs() []string {
@@ -207,9 +218,9 @@ func (b *Builder) Build() (*corev1.Pod, error) {
 			ActiveDeadlineSeconds:        k8sSpec.ActiveDeadlineSeconds,
 			AutomountServiceAccountToken: boolPtr(false),
 			SecurityContext:              b.buildPodSecurityContext(),
-			InitContainers:               initContainers,
-			Containers:                   b.buildContainers(),
-			Volumes:                      b.buildVolumes(),
+			InitContainers: initContainers,
+			Containers:     b.buildContainers(),
+			Volumes:        b.buildVolumes(),
 		},
 	}
 
@@ -372,6 +383,32 @@ echo "Static workspace copied from ${SRC} to ${DEST}"
 	}
 }
 
+// buildDevOutputInitContainer chmods the hostPath mount so the non-root agent can write W4 exports.
+func (b *Builder) buildDevOutputInitContainer() corev1.Container {
+	script := fmt.Sprintf(`
+set -e
+chmod 777 %s 2>/dev/null || true
+echo "dev-output mount ready at %s"
+`, DevOutputMountPath, DevOutputMountPath)
+
+	runAsRoot := int64(0)
+	return corev1.Container{
+		Name:    DevOutputInitContainerName,
+		Image:   "debian:bookworm-slim",
+		Command: []string{"/bin/sh", "-c"},
+		Args:    []string{script},
+		SecurityContext: &corev1.SecurityContext{
+			RunAsUser: &runAsRoot,
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{
+				Name:      DevOutputVolumeName,
+				MountPath: DevOutputMountPath,
+			},
+		},
+	}
+}
+
 // buildSourceFetchContainer downloads optional episode docx URLs into the workspace.
 func (b *Builder) buildSourceFetchContainer() corev1.Container {
 	urls := b.sourceDocumentURLs()
@@ -505,6 +542,13 @@ func (b *Builder) buildClaudeContainer() corev1.Container {
 		})
 	}
 
+	if b.devOutputHostPath() != "" {
+		volumeMounts = append(volumeMounts, corev1.VolumeMount{
+			Name:      DevOutputVolumeName,
+			MountPath: DevOutputMountPath,
+		})
+	}
+
 	// Add claude creds mount only if configured (for OAuth auth)
 	if k8sSpec.ClaudeCredsSecretRef != nil {
 		volumeMounts = append(volumeMounts, corev1.VolumeMount{
@@ -571,6 +615,8 @@ INSTRUCTIONS:
 Stay focused on this specific task. Do not fix unrelated issues.`
 	fallbackTail := " After completing: git add, commit, push, and gh pr create --fill."
 	claudeFlags := `--print --dangerously-skip-permissions`
+	postClaude := `CLAUDE_EXIT=$?`
+	promptTail := ""
 
 	if b.skipGitInit() {
 		instructions = `
@@ -578,8 +624,26 @@ INSTRUCTIONS:
 1. Follow the task description above exactly.
 2. Do not run git add, commit, push, or open pull requests unless the task explicitly asks you to.`
 		fallbackTail = " Follow the task instructions in the repository."
+		// Promo task text from promo-api already includes INSTRUCTIONS; do not duplicate in shell prompt.
+		promptTail = ""
+		// Promo/static workspace: --print for headless agent loop. Do not use --max-turns
+		// (removed from Claude Code 2.0.x); invalid flags can exit after a single text reply.
 		claudeFlags = `--dangerously-skip-permissions --max-turns 100 -p`
+		postClaude = fmt.Sprintf(`claude %s "$PROMPT"
+CLAUDE_EXIT=$?
+if [ "$CLAUDE_EXIT" -ne 0 ]; then
+  echo "ERROR: claude exited with code $CLAUDE_EXIT" >&2
+  exit "$CLAUDE_EXIT"
+fi
+ELAPSED=$(( $(date +%%s) - START_TS ))
+WS="${PROMO_WORKSPACE_PATH:-%s}"
+if ! find "$WS/working files" -type f ! -name '.gitkeep' 2>/dev/null | grep -q .; then
+  echo "ERROR: promo pipeline produced no artifacts under working files/" >&2
+  exit 1
+fi
+echo "Promo pipeline artifacts present under $WS/working files/"`, claudeFlags, b.workspacePath())
 	} else {
+		promptTail = instructions + fallbackTail
 		setup += fmt.Sprintf(`
 # Configure SSH for git operations (known_hosts already set up by init container)
 mkdir -p "$HOME/.ssh"
@@ -595,7 +659,42 @@ git config --global user.email "polecat@gastown.io"
 `, GitCredsMountPath, GitCredsMountPath)
 	}
 
-	return fmt.Sprintf(`
+	const promoScriptHead = `
+set -e
+
+# Configure npm for non-root global installs
+export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+export PATH="$HOME/.npm-global/bin:$PATH"
+mkdir -p "$HOME/.npm-global"
+
+%s
+
+# Verify Claude Code is available (pre-installed in polecat-agent image)
+echo "Verifying Claude Code CLI..."
+claude --version || { echo "ERROR: Claude CLI not found. Use ghcr.io/boshu2/polecat-agent image."; exit 1; }
+
+# SECURITY: --dangerously-skip-permissions is required for headless operation.
+echo "Starting Claude Code agent..."
+echo "Working on issue: $GT_ISSUE"
+START_TS=$(date +%%s)
+
+if [ -n "$GT_TASK_DESCRIPTION" ]; then
+    echo "=== Task Description ==="
+    echo "$GT_TASK_DESCRIPTION"
+    echo "========================"
+    PROMPT="You are a Gas Town polecat worker. Your task:
+
+ISSUE: $GT_ISSUE
+TASK: $GT_TASK_DESCRIPTION
+
+INSTRUCTIONS:
+1. Follow the task description above exactly.
+2. Do not run git add, commit, push, or open pull requests unless the task explicitly asks you to."
+else
+    PROMPT="You are a Gas Town polecat worker assigned to issue $GT_ISSUE.%s"
+fi
+`
+	const gitScriptHead = `
 set -e
 
 # Configure npm for non-root global installs
@@ -617,18 +716,29 @@ if [ -n "$GT_TASK_DESCRIPTION" ]; then
     echo "=== Task Description ==="
     echo "$GT_TASK_DESCRIPTION"
     echo "========================"
-    PROMPT="You are a Gas Town polecat worker. Your task:
+    PROMPT_BODY=$(cat <<PROMPT_EOF
+You are a Gas Town polecat worker. Your task:
 
-ISSUE: $GT_ISSUE
-TASK: $GT_TASK_DESCRIPTION
-
-%s"
+ISSUE: ${GT_ISSUE}
+TASK:
+${GT_TASK_DESCRIPTION}
+%s
+PROMPT_EOF
+)
 else
-    PROMPT="You are a Gas Town polecat worker assigned to issue $GT_ISSUE.%s"
+    PROMPT_BODY=$(cat <<PROMPT_EOF
+You are a Gas Town polecat worker assigned to issue ${GT_ISSUE}.%s
+PROMPT_EOF
+)
 fi
-
-exec claude %s "$PROMPT"
-`, setup, instructions, fallbackTail, claudeFlags)
+`
+	if b.skipGitInit() {
+		return fmt.Sprintf(promoScriptHead, setup, fallbackTail) + "\n" + postClaude
+	}
+	return fmt.Sprintf(gitScriptHead, setup, promptTail, fallbackTail) + fmt.Sprintf(`
+echo "$PROMPT_BODY" | claude %s
+%s
+`, claudeFlags, postClaude)
 }
 
 // hasGatewayAuth reports whether agentConfig provides a gateway API key secret.
@@ -835,6 +945,20 @@ func (b *Builder) buildVolumes() []corev1.Volume {
 				Secret: &corev1.SecretVolumeSource{
 					SecretName:  k8sSpec.GitSecretRef.Name,
 					DefaultMode: int32Ptr(0400),
+				},
+			},
+		})
+	}
+
+	// LOCAL TEST ONLY — hostPath export for Docker Desktop (annotation from promo-api).
+	if host := b.devOutputHostPath(); host != "" {
+		hostPathType := corev1.HostPathDirectoryOrCreate
+		volumes = append(volumes, corev1.Volume{
+			Name: DevOutputVolumeName,
+			VolumeSource: corev1.VolumeSource{
+				HostPath: &corev1.HostPathVolumeSource{
+					Path: host,
+					Type: &hostPathType,
 				},
 			},
 		})

@@ -41,13 +41,13 @@ func writeAnthropicAsSSE(w http.ResponseWriter, anthropicBody []byte) error {
 	writeSSE(w, flusher, "message_start", map[string]any{
 		"type": "message_start",
 		"message": map[string]any{
-			"id":          msgID,
-			"type":        "message",
-			"role":        "assistant",
-			"model":       model,
-			"content":     []any{},
-			"stop_reason": nil,
-			"usage":       msg["usage"],
+			"id":            msgID,
+			"type":          "message",
+			"role":          "assistant",
+			"model":         model,
+			"content":       []any{},
+			"stop_reason":   nil,
+			"usage":         msg["usage"],
 		},
 	})
 
@@ -143,13 +143,13 @@ func proxyStream(w http.ResponseWriter, upstreamResp *http.Response, model strin
 	writeSSE(w, flusher, "message_start", map[string]any{
 		"type": "message_start",
 		"message": map[string]any{
-			"id":          msgID,
-			"type":        "message",
-			"role":        "assistant",
-			"model":       model,
-			"content":     []any{},
+			"id":    msgID,
+			"type":  "message",
+			"role":  "assistant",
+			"model": model,
+			"content": []any{},
 			"stop_reason": nil,
-			"usage":       map[string]any{"input_tokens": 0, "output_tokens": 0},
+			"usage": map[string]any{"input_tokens": 0, "output_tokens": 0},
 		},
 	})
 	writeSSE(w, flusher, "content_block_start", map[string]any{

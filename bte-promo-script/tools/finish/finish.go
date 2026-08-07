@@ -38,5 +38,6 @@ func runFinish(args ...string) error {
 		return err
 	}
 
+	copyDevOutput(env.JobName, labeled)
 	return nil
 }

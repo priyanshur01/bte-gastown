@@ -1,15 +1,14 @@
-# Infra: replace promo-api and AGENT_IMAGE with registry URLs from CI.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: promo-api
-  namespace: bte-gastown
+  namespace: gastown-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: promo-api
-  namespace: bte-gastown
+  namespace: gastown-system
 rules:
   - apiGroups: ["gastown.gastown.io"]
     resources: ["polecats"]
@@ -22,7 +21,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: promo-api
-  namespace: bte-gastown
+  namespace: gastown-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -30,7 +29,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: promo-api
-    namespace: bte-gastown
+    namespace: gastown-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -52,13 +51,13 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: promo-api
-    namespace: bte-gastown
+    namespace: gastown-system
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: promo-api
-  namespace: bte-gastown
+  namespace: gastown-system
   labels:
     app: promo-api
 spec:
@@ -74,8 +73,8 @@ spec:
       serviceAccountName: promo-api
       containers:
         - name: promo-api
-          image: REPLACE_REGISTRY/promo-api:TAG
-          imagePullPolicy: Always
+          image: promo-api:local
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
               name: http
@@ -83,11 +82,13 @@ spec:
             - name: PORT
               value: "8080"
             - name: NAMESPACE
-              value: bte-gastown
+              value: gastown-system
+            - name: GIT_SECRET
+              value: git-creds
             - name: MADEYE_PROXY_URL
-              value: http://madeye-proxy.bte-gastown.svc:4000
+              value: http://madeye-proxy.gastown-system.svc:4000
             - name: AGENT_IMAGE
-              value: REPLACE_REGISTRY/polecat-agent:TAG
+              value: polecat-agent:local
             - name: GENAXIS_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -117,12 +118,13 @@ apiVersion: v1
 kind: Service
 metadata:
   name: promo-api
-  namespace: bte-gastown
+  namespace: gastown-system
 spec:
-  type: ClusterIP
+  type: NodePort
   selector:
     app: promo-api
   ports:
     - name: http
       port: 8080
       targetPort: http
+      nodePort: 30080

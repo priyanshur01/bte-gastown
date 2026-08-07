@@ -795,9 +795,9 @@ func TestBuildSkipGitInit(t *testing.T) {
 			Namespace: "test-ns",
 		},
 		Spec: gastownv1alpha1.PolecatSpec{
-			Rig:           "promo-script-tool",
-			DesiredState:  gastownv1alpha1.PolecatDesiredWorking,
-			BeadID:        "pst-promo-test",
+			Rig:          "promo-script-tool",
+			DesiredState: gastownv1alpha1.PolecatDesiredWorking,
+			BeadID:       "pst-promo-test",
 			ExecutionMode: gastownv1alpha1.ExecutionModeKubernetes,
 			Kubernetes: &gastownv1alpha1.KubernetesSpec{
 				SkipGitInit:   true,
@@ -846,6 +846,54 @@ func TestBuildSkipGitInit(t *testing.T) {
 		if c.Name == TelemetryContainerName {
 			t.Error("telemetry sidecar should not be present when skipGitInit is true")
 		}
+	}
+}
+
+func TestBuildSkipGitInitDevOutput(t *testing.T) {
+	polecat := &gastownv1alpha1.Polecat{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "promo-dev-out",
+			Namespace: "test-ns",
+			Annotations: map[string]string{
+				AnnotationDevOutputHost: "/tmp/bte-script-test",
+			},
+		},
+		Spec: gastownv1alpha1.PolecatSpec{
+			ExecutionMode: gastownv1alpha1.ExecutionModeKubernetes,
+			Kubernetes: &gastownv1alpha1.KubernetesSpec{
+				SkipGitInit: true,
+				Image:       "polecat-agent:local",
+			},
+		},
+	}
+
+	pod, err := NewBuilder(polecat).Build()
+	if err != nil {
+		t.Fatalf("Build() error: %v", err)
+	}
+
+	foundVol := false
+	for _, vol := range pod.Spec.Volumes {
+		if vol.Name == DevOutputVolumeName {
+			foundVol = true
+			if vol.HostPath == nil || vol.HostPath.Path != "/tmp/bte-script-test" {
+				t.Errorf("unexpected hostPath: %+v", vol.HostPath)
+			}
+		}
+	}
+	if !foundVol {
+		t.Error("expected dev-output hostPath volume")
+	}
+
+	claude := pod.Spec.Containers[0]
+	foundMount := false
+	for _, m := range claude.VolumeMounts {
+		if m.Name == DevOutputVolumeName && m.MountPath == DevOutputMountPath {
+			foundMount = true
+		}
+	}
+	if !foundMount {
+		t.Error("expected dev-output mount on claude container")
 	}
 }
 
