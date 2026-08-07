@@ -24,9 +24,9 @@ type handoffBody struct {
 }
 
 type uploadResponse struct {
-	JobName    string     `json:"job_name"`
-	RequestID  string     `json:"request_id"`
-	Artifacts  []artifact `json:"artifacts"`
+	JobName   string     `json:"job_name"`
+	RequestID string     `json:"request_id"`
+	Artifacts []artifact `json:"artifacts"`
 }
 
 type webhookHandoffBody struct {
